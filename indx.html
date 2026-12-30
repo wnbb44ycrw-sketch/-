@@ -1,0 +1,236 @@
+هذا الكود كامل، انسخه بملف اسمه `index.html`:
+
+```html
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>أبطال جدول الضرب 🎈</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: Tahoma, Arial, sans-serif;
+    height: 100vh; height: 100dvh; overflow: hidden;
+    background: linear-gradient(#8fd3ff, #e8f8ff);
+    text-align: center; color: #23395d;
+    user-select: none; touch-action: manipulation;
+  }
+  button { font-family: inherit; cursor: pointer; border: 0; }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 16px; }
+  .hidden { display: none !important; }
+  #menu { overflow-y: auto; justify-content: safe center; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: min(340px, 100%); }
+  .grid .big { width: 100%; padding: 14px 0; }
+  #mix { grid-column: 1 / -1; background: #ffd54f; }
+  h1 { font-size: clamp(30px, 8vw, 56px); }
+  .big { font-size: clamp(22px, 5vw, 30px); background: #fff; border-radius: 24px; padding: 18px 30px; width: min(340px, 90%); box-shadow: 0 6px 0 #00000022; color: #23395d; }
+  .big:active { transform: translateY(4px); box-shadow: 0 2px 0 #00000022; }
+  #bar { position: absolute; top: 0; left: 0; right: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; padding: 10px; gap: 8px; }
+  #bar button { background: #fff; border-radius: 50%; width: 56px; height: 56px; font-size: 26px; flex: none; }
+  #question { background: #fff; border-radius: 20px; padding: 10px 18px; font-size: clamp(20px, 5vw, 32px); font-weight: bold; }
+  #stars { position: absolute; top: 84px; left: 0; right: 0; font-size: 26px; z-index: 5; }
+  .balloon {
+    position: absolute; width: 96px; height: 120px;
+    border-radius: 50% 50% 48% 48%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 46px; font-weight: bold; color: #fff;
+    text-shadow: 0 2px 4px #0008;
+    box-shadow: inset -10px -12px 0 #0000001f;
+  }
+  .balloon::after { content: ""; position: absolute; top: 100%; left: 50%; width: 2px; height: 34px; background: #0005; pointer-events: none; }
+  .pop { animation: pop .3s forwards; }
+  .wrong { animation: shake .4s; }
+  @keyframes pop { to { transform: scale(1.7); opacity: 0; } }
+  @keyframes shake { 25% { margin-left: -12px; } 75% { margin-left: 12px; } }
+</style>
+</head>
+<body>
+
+<div id="menu" class="screen">
+  <h1>🎈 أبطال الضرب 🎈</h1>
+  <p>اختاري الجدول وفرقعي بالون الجواب الصح</p>
+  <div class="grid" id="tables"><button class="big" id="mix">🔥 تحدي كل الجداول</button></div>
+</div>
+
+<div id="game" class="hidden">
+  <div id="bar">
+    <button id="home" aria-label="الرئيسية">🏠</button>
+    <div id="question"></div>
+    <span style="width:56px;flex:none"></span>
+  </div>
+  <div id="stars"></div>
+  <div id="sky"></div>
+</div>
+
+<div id="win" class="screen hidden">
+  <h1 id="title"></h1>
+  <p id="result" style="font-size:26px"></p>
+  <p id="review" style="font-size:22px; line-height:1.8"></p>
+  <button class="big" id="again">العبي مرة ثانية</button>
+  <button class="big" id="back">جدول ثاني</button>
+</div>
+
+<script>
+const COLORS = ["#e53935","#1e73e8","#2e9e44","#8e44ad","#d96500","#00838f"];
+const TOTAL = 10;
+const $ = id => document.getElementById(id);
+const sky = $("sky");
+let table, questions, index, score, lives, missed, answer, balloons = [], locked = false, audio, nextTimer;
+
+const shuffle = a => {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+};
+const eq = (a, b, c) => `\u2066${a} × ${b} = ${c}\u2069`;
+
+function beep(freqs) {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume();
+    freqs.forEach((f, i) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      const t = audio.currentTime + i * 0.12;
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.2, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+      o.connect(g).connect(audio.destination);
+      o.start(t); o.stop(t + 0.2);
+    });
+  } catch (e) {}
+}
+
+function show(screen) {
+  ["menu", "game", "win"].forEach(id => $(id).classList.toggle("hidden", id !== screen));
+}
+
+function start(t) {
+  clearTimeout(nextTimer);
+  table = t;
+  const all = [];
+  for (let a = 2; a <= 10; a++)
+    for (let b = 1; b <= 10; b++)
+      if (t === 0 || a === t) all.push([a, b]);
+  questions = shuffle(all).slice(0, TOTAL);
+  index = 0; score = 0; lives = 3; missed = [];
+  show("game");
+  newRound();
+}
+
+function status() {
+  $("stars").textContent = "❤️".repeat(lives) + "  ⭐ " + score;
+}
+
+function newRound() {
+  locked = false;
+  status();
+  const [a, b] = questions[index];
+  answer = a * b;
+  $("question").textContent = eq(a, b, "؟");
+
+  // wrong choices close to the right answer, so she has to think
+  const wrong = shuffle([...new Set([answer + a, answer - a, answer + b, answer - b, answer + 1, answer - 1, answer + 2, answer + 10])]
+    .filter(n => n > 0 && n !== answer)).slice(0, 3);
+  const values = shuffle([answer, ...wrong]);
+  const colors = shuffle([...COLORS]);
+
+  sky.innerHTML = "";
+  balloons = values.map((v, i) => {
+    const el = document.createElement("button");
+    el.className = "balloon";
+    el.style.background = colors[i];
+    el.textContent = v;
+    el.dataset.value = v;
+    const bl = { el, lane: i, y: innerHeight * (0.45 + Math.random() * 0.4), speed: 45 + Math.random() * 25 + index * 4 };
+    el.addEventListener("pointerdown", () => tap(bl, v));
+    sky.appendChild(el);
+    place(bl);
+    return bl;
+  });
+}
+
+function place(b) {
+  const lane = innerWidth / 4;
+  const size = Math.min(96, lane - 8);
+  b.el.style.width = size + "px";
+  b.el.style.height = size * 1.25 + "px";
+  b.el.style.left = lane * b.lane + (lane - size) / 2 + "px";
+  b.el.style.top = b.y + "px";
+}
+
+function tap(bl, value) {
+  if (locked) return;
+  const [a, b] = questions[index];
+  if (value === answer) {
+    locked = true;
+    score++;
+    bl.el.classList.add("pop");
+    $("question").textContent = "✅ " + eq(a, b, answer);
+    status();
+    beep([523, 659, 784]);
+    nextTimer = setTimeout(next, 900);
+  } else {
+    locked = true;
+    lives--;
+    missed.push(eq(a, b, answer));
+    bl.el.classList.add("wrong");
+    $("question").textContent = "💡 " + eq(a, b, answer);
+    status();
+    beep([220, 180]);
+    nextTimer = setTimeout(next, 1800);
+  }
+}
+
+function next() {
+  index++;
+  if (lives === 0 || index === questions.length) finish();
+  else newRound();
+}
+
+function finish() {
+  show("win");
+  balloons = [];
+  const key = "mult-best-" + table;
+  let best = score;
+  try {
+    best = Math.max(score, Number(localStorage.getItem(key)) || 0);
+    localStorage.setItem(key, best);
+  } catch (e) {}
+  $("title").textContent = lives === 0 ? "💪 حاولي كمان مرة" : score === TOTAL ? "🏆 بطلة الضرب!" : "🎉 برافو!";
+  $("result").textContent = `جاوبتي ${score} من ${TOTAL} — أحسن نتيجة: ${best}`;
+  $("review").innerHTML = missed.length ? "راجعي هدول:<br>" + missed.join("<br>") : "";
+  if (lives > 0) beep([523, 659, 784, 1047]);
+}
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  balloons.forEach(b => {
+    b.y -= b.speed * dt;
+    if (b.y < -160) b.y = innerHeight;
+    place(b);
+  });
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+for (let t = 2; t <= 10; t++) {
+  const btn = document.createElement("button");
+  btn.className = "big";
+  btn.textContent = "× " + t;
+  btn.dir = "ltr";
+  btn.dataset.table = t;
+  btn.onclick = () => start(t);
+  $("tables").insertBefore(btn, $("mix"));
+}
+$("mix").onclick = () => start(0);
+$("home").onclick = $("back").onclick = () => { clearTimeout(nextTimer); show("menu"); };
+$("again").onclick = () => start(table);
+</script>
+</body>
+</html>
+```
